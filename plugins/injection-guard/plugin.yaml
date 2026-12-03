@@ -7,6 +7,7 @@ provides_hooks:
   - pre_tool_call
   - post_tool_call
   - subagent_stop
+  - on_session_end
 config_schema:
   mode:
     type: str
@@ -14,7 +15,7 @@ config_schema:
     description: "ask: Hermes' approval prompt (approved without a prompt when approvals.mode is off). block: refuse the call."
   outside_tools:
     type: list
-    default: ["web_search", "web_extract", "browser_*", "mcp_*"]
+    default: ["web_search", "web_extract", "browser_*", "mcp_*", "connectors__*", "x_search", "computer_use", "vision_analyze", "video_analyze", "feishu_*", "discord*"]
     description: "Tools whose results are written by others. Shell-style patterns."
   trusted_tools:
     type: list
@@ -22,9 +23,9 @@ config_schema:
     description: "Exceptions to outside_tools, such as your own MCP servers."
   outside_commands:
     type: list
-    default: ["curl", "wget"]
-    description: "Shell commands that fetch text written by others when terminal or execute_code runs them."
+    default: ["curl", "wget", "gh", "requests", "urllib", "httpx", "aiohttp"]
+    description: "Words in a terminal command or an execute_code script that fetch text written by others."
   persisting_tools:
     type: list
-    default: ["skill_manage", "memory", "cronjob*", "manage_connections", "kanban_create", "*_remember"]
+    default: ["skill_manage", "memory", "cronjob*", "manage_connections", "manage_catalog", "kanban_create", "viking_add_resource", "*_remember", "mcp__openviking__write", "mcp__openviking__edit", "mcp__openviking__add_resource"]
     description: "Tools whose effect reaches later sessions."

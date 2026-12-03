@@ -41,7 +41,7 @@ def rows(path: str, since: float) -> Iterator[tuple[Any, ...]]:
         yield from db.execute(
             "select m.session_id, coalesce(s.user_id, ''), m.role, m.content, m.tool_calls, m.tool_call_id, m.timestamp "
             "from messages m join sessions s on s.id = m.session_id "
-            "where m.id >= ? and m.id < ? and m.role in ('user', 'assistant', 'tool') order by m.id",
+            "where m.id >= ? and m.id < ? and s.source != 'subagent' and m.role in ('user', 'assistant', 'tool') order by m.id",
             (start, start + CHUNK)).fetchall()
 
 
@@ -75,7 +75,8 @@ def turns(path: str, since: float) -> Iterator[tuple[str, str, list[Any], float]
                 name, args = inner[0].get("name") or name, inner[0].get("arguments")
             wrapped = WRAPPER.match(content or "")
             error = learning.error_of(wrapped.group(1) if wrapped else content)
-            turn["calls"].append(learning.Call(name, args if isinstance(args, dict) else {}, error))
+            args = args if isinstance(args, dict) else {}
+            turn["calls"].append(learning.Call(name, args, error, private=learning.is_private(name, args)))
     done.extend(open_turns.values())
     for turn in sorted(done, key=lambda item: item["at"]):
         yield turn["request"], turn["sender"], turn["calls"], turn["at"]

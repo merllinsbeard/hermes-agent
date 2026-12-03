@@ -32,7 +32,11 @@ class _Recorder:
         # A turn that dies without its end hook ages out.
         self._turns: OrderedDict[str, _OpenTurn] = OrderedDict()
 
-    def on_pre_llm_call(self, turn_id: str = "", user_message: Any = "", sender_id: str = "", **_: Any) -> Optional[dict]:
+    def on_pre_llm_call(self, turn_id: str = "", user_message: Any = "", sender_id: str = "",
+                        parent_session_id: str = "", **_: Any) -> Optional[dict]:
+        # A subagent doesn't know whose request it serves, so it would mix senders.
+        if parent_session_id:
+            return None
         request = _text(user_message)
         lessons = []
         if self._ctx.get_config("inject", True):
@@ -48,11 +52,13 @@ class _Recorder:
         # Blocked and cancelled calls are the user's or the harness's decision, not the tool's.
         if status in ("blocked", "cancelled"):
             return
+        args = args if isinstance(args, dict) else {}
         error = None
         if status != "ok":
             error = learning.error_of(result)
-            error = _redact(error_message or "" if error is None else error)
-        call = learning.Call(tool_name, _redact(args if isinstance(args, dict) else {}), error, duration_ms / 1000)
+            error = error_message or "" if error is None else error
+        private = learning.is_private(tool_name, args) or _has_secret(args) or _has_secret([result, error] if error else "")
+        call = learning.Call(tool_name, args, error, duration_ms / 1000, private)
         with self._lock:
             turn = self._turns.get(turn_id)
             if turn is not None:
@@ -73,13 +79,10 @@ def _text(message: Any) -> str:
     return str(message or "")
 
 
-def _redact(value: Any) -> Any:
-    if isinstance(value, str):
-        from agent.redact import redact_sensitive_text
-        return redact_sensitive_text(value, force=True)
-    if isinstance(value, dict):
-        return {name: _redact(item) for name, item in value.items()}
-    return [_redact(item) for item in value] if isinstance(value, list) else value
+def _has_secret(value: Any) -> bool:
+    from agent.redact import redact_sensitive_text
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    return redact_sensitive_text(text, force=True) != text
 
 
 def _schemas(tools: set[str]) -> dict[str, str]:
@@ -149,8 +152,6 @@ def register(ctx: Any) -> None:
     ctx.register_hook("pre_llm_call", recorder.on_pre_llm_call)
     ctx.register_hook("post_tool_call", recorder.on_post_tool_call)
     ctx.register_hook("on_session_end", recorder.on_session_end)
-    ctx.register_command("tool-lessons", handler=lambda raw: _run(raw.strip()), args_hint="[reset]",
-                         description="Show or clear what failed tool calls taught.")
     ctx.register_cli_command(
         "tool-lessons", help="Show or clear what failed tool calls taught",
         setup_fn=lambda parser: parser.add_argument("action", nargs="?", choices=("report", "reset"), default="report"),

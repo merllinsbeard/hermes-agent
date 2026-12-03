@@ -80,8 +80,21 @@ def test_error_text_returns_as_data_it_cannot_break_out_of(plugin):
     assert hint.count("</untrusted_tool_result>") == 1
 
 
-def test_secrets_in_arguments_are_not_stored(plugin, tmp_path):
-    secret = "ghp_" + "a1B2c3D4" * 5
-    run_turn(plugin, JOB, [({"nested": [f"night-facts --token {secret}"]}, MISSING)])
+@pytest.mark.parametrize(("command", "output"), [
+    ("login --password Tr0ub4dor-hunter", "invalid login for Tr0ub4dor-hunter"),
+    ("psql", "cannot connect to postgres://app:Tr0ub4dor-hunter@db.example.com/" + "x" * 200),
+    ("curl example.com/page", "error: Tr0ub4dor-hunter"),
+])
+def test_calls_with_secrets_or_text_from_others_teach_nothing(plugin, tmp_path, command, output):
+    for _ in range(2):
+        run_turn(plugin, JOB, [(command, json.dumps({"exit_code": 1, "output": output})), (command + " -v", WORKED)])
+    assert run_turn(plugin, JOB, []) == ""
     stored = b"".join(path.read_bytes() for path in (tmp_path / "plugin-data" / "tool-learning").iterdir())
-    assert b"night-facts" in stored and secret.encode() not in stored
+    assert b"Tr0ub4dor" not in stored
+
+
+def test_subagents_get_no_lessons(plugin):
+    for _ in range(2):
+        run_turn(plugin, JOB, FIXED)
+    assert not any(plugin.invoke_hook("pre_llm_call", session_id="child", turn_id="c", user_message=JOB, sender_id="",
+                                      parent_session_id="s"))

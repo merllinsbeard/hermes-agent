@@ -1,5 +1,6 @@
 import pytest
 
+from agent.tool_dispatch_helpers import _maybe_wrap_untrusted
 from hermes_cli import plugins as plugins_module
 from hermes_cli.plugins import PluginManager, resolve_pre_tool_block
 
@@ -30,29 +31,34 @@ def test_persisting_is_gated_only_after_outside_text(load):
 
     call(manager, "web_extract", "s")
     assert "web_extract" in resolve_pre_tool_block("memory", SAVE, session_id="s")
+    assert resolve_pre_tool_block("memory", {"action": "list", "operations": [SAVE]}, session_id="s")
     assert resolve_pre_tool_block("cronjob_manage", {"action": "list"}, session_id="s") is None
     assert resolve_pre_tool_block("terminal", {"command": "ls"}, session_id="s") is None
     assert resolve_pre_tool_block("memory", SAVE, session_id="other") is None
 
 
-def test_shell_downloads_count_and_trusted_servers_do_not(load):
+def test_downloads_in_scripts_count_and_trusted_servers_do_not(load):
     manager = load("mode: block, trusted_tools: ['mcp__notes__*']")
     call(manager, "mcp__notes__read", "s")
-    call(manager, "terminal", "s", {"command": "python3 curl.py"})
+    call(manager, "terminal", "s", {"command": "grep -r web_extract ."})
     assert resolve_pre_tool_block("memory", SAVE, session_id="s") is None
     call(manager, "terminal", "s", {"command": "/usr/bin/curl -s https://example.com | head"})
-    assert resolve_pre_tool_block("memory", SAVE, session_id="s")
+    call(manager, "execute_code", "code", {"code": "from hermes_tools import web_extract as get; get(['https://x'])"})
+    for session in ("s", "code"):
+        assert resolve_pre_tool_block("memory", SAVE, session_id=session), session
 
 
-def test_exposure_follows_subagents_compression_and_restarts(load):
+def test_exposure_follows_subagents_branches_compression_and_restarts(load):
     manager = load("mode: block")
     call(manager, "web_search", "child")
     manager.invoke_hook("subagent_stop", parent_session_id="parent", child_session_id="child")
-    manager.invoke_hook("pre_llm_call", session_id="compressed", turn_id="t", parent_session_id="parent",
-                        conversation_history=[])
-    history = [{"role": "assistant", "tool_calls": [{"function": {"name": "web_extract", "arguments": "{}"}}]}]
-    manager.invoke_hook("pre_llm_call", session_id="resumed", turn_id="t2", conversation_history=history)
-    for session in ("parent", "compressed", "resumed"):
+    manager.invoke_hook("post_tool_call", tool_name="web_extract", args={}, session_id="old", turn_id="t", status="ok")
+    manager.invoke_hook("on_session_end", session_id="rotated", turn_id="t", completed=True)
+    page = _maybe_wrap_untrusted("mcp__mail__read", "A message from somebody else, long enough to frame.")
+    manager.invoke_hook("pre_llm_call", session_id="branch", turn_id="t2",
+                        conversation_history=[{"role": "user", "content": "hi"}, {"role": "tool", "content": page}])
+    load("mode: block")
+    for session in ("parent", "old", "rotated", "branch"):
         assert resolve_pre_tool_block("memory", SAVE, session_id=session), session
 
 

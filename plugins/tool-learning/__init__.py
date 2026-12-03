@@ -1,7 +1,5 @@
-"""tool-learning plugin: watches a turn's tool calls and gives later, similar requests what they taught.
-
-``pre_llm_call`` adds lessons to the user message (the cached prefix is untouched), ``post_tool_call``
-collects the turn's calls, ``on_session_end`` (end of each turn) learns from them. Rules: ``learning.py``.
+"""``pre_llm_call`` adds lessons to the user message (the cached prefix is untouched), ``post_tool_call``
+collects the turn's calls, ``on_session_end`` (end of each turn) learns from them.
 """
 
 from __future__ import annotations
@@ -31,7 +29,7 @@ class _Recorder:
     def __init__(self, ctx: Any) -> None:
         self._ctx = ctx
         self._lock = threading.Lock()
-        # Keyed by turn id. A turn that dies without its end hook ages out.
+        # A turn that dies without its end hook ages out.
         self._turns: OrderedDict[str, _OpenTurn] = OrderedDict()
 
     def on_pre_llm_call(self, turn_id: str = "", user_message: Any = "", sender_id: str = "", **_: Any) -> Optional[dict]:
@@ -70,7 +68,6 @@ class _Recorder:
 
 
 def _text(message: Any) -> str:
-    """The words of a user message; a multimodal one is a list of parts."""
     if isinstance(message, list):
         return " ".join(str(part.get("text") or "") for part in message if isinstance(part, dict))
     return str(message or "")
@@ -79,8 +76,7 @@ def _text(message: Any) -> str:
 def _redact(value: Any) -> Any:
     if isinstance(value, str):
         from agent.redact import redact_sensitive_text
-        # One character past the diff limit still marks the text as too long to compare.
-        return redact_sensitive_text(value[:learning.DIFF_CHARS + 1], force=True)
+        return redact_sensitive_text(value, force=True)
     if isinstance(value, dict):
         return {name: _redact(item) for name, item in value.items()}
     return [_redact(item) for item in value] if isinstance(value, list) else value

@@ -1,5 +1,3 @@
-"""injection-guard: after outside text is read, what outlives the session needs the user."""
-
 import pytest
 
 from hermes_cli import plugins as plugins_module

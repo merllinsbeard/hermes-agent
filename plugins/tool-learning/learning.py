@@ -1,9 +1,6 @@
-"""What tool errors teach: lessons keyed by (sender, tool, error), given to requests that tend to hit them.
-
-Port of Dictator's ``ToolLearning.swift`` (Telegram). Dictator predicts tools from the request's words;
+"""Port of Dictator's ``ToolLearning.swift`` (Telegram). Dictator predicts tools from the request's words;
 on Hermes that puts noise in almost every turn, because ``terminal`` and ``execute_code`` serve every
-kind of request. Here a request is compared with past requests, and a lesson is given when enough of
-the similar ones made its error. Stdlib only; no I/O and no clock.
+kind of request.
 """
 
 from __future__ import annotations
@@ -22,7 +19,7 @@ MAX_TURNS = 1_000
 LESSONS_PER_TURN = 4
 EVIDENCE = 2
 RETIRE_AFTER = 2
-SKETCH = 32
+WORD_SAMPLE = 32
 MIN_LIKENESS = 0.6
 MIN_RECURRENCE = 0.2
 MIN_SIMILARITY = 0.6
@@ -37,7 +34,6 @@ _POLICY = ("blocked", "denied", "declined", "not allowed", "not approved", "appr
 _TRANSIENT = ("try again", "retry", "timed out", "timeout", "temporarily", "rate limit", "too many requests",
               "unavailable", "connection reset", "quota", "internal server error")
 _MISSING = ("not found", "no such file", "does not exist", "doesn't exist", "cannot access", "filenotfounderror")
-# Tools that carry what the user writes to others, or secrets: lessons keep argument names only.
 _PRIVATE_TOOLS = ("send", "post", "publish", "reply", "mail", "vault", "secret", "credential")
 _ERROR_LINE = re.compile(
     r"^(?![\[{]).*(error|exception|not found|no such|cannot|can't|invalid|failed to|unexpected|unknown|unrecogni|missing|"
@@ -51,12 +47,14 @@ _TOKEN = re.compile(r"\w+|[^\w\s]|\s+")
 
 @dataclass(frozen=True)
 class Call:
-    """One finished tool call. ``error``: ``None`` worked, ``""`` failed without saying why."""
-
     tool: str
     args: dict[str, Any]
     error: Optional[str] = None
     seconds: float = 0.0
+
+    @property
+    def failed(self) -> bool:
+        return self.error is not None
 
 
 @dataclass
@@ -81,6 +79,10 @@ class Lesson:
     def retired(self) -> bool:
         return self.hurt >= RETIRE_AFTER and self.hurt > self.helped
 
+    @property
+    def recurring(self) -> bool:
+        return self.seen >= EVIDENCE
+
     def line(self) -> str:
         if self.fix is None:
             return f"{self.tool}: “{self.error}” came back {self.seen} times for calls like {self.tried}"
@@ -96,8 +98,6 @@ class Turn:
 
 @dataclass
 class Memory:
-    """Everything one profile learned. ``hint`` before a turn and ``learn`` after it are the interface."""
-
     lessons: list[Lesson] = field(default_factory=list)
     turns: list[Turn] = field(default_factory=list)
     profiles: dict[str, dict[str, float]] = field(default_factory=dict)
@@ -117,8 +117,7 @@ class Memory:
         return json.dumps(asdict(self), ensure_ascii=False, separators=(",", ":"))
 
     def hint(self, request: str, sender: str, now: float) -> list[Lesson]:
-        """Lessons whose error at least ``MIN_RECURRENCE`` of the similar past requests made, likeliest first."""
-        words = sketch(request)
+        words = word_sample(request)
         alike = [turn for turn in self.turns if turn.sender == sender and likeness(words, turn.words) >= MIN_LIKENESS]
         made = Counter(error for turn in alike for error in turn.errors)
         chosen = [lesson for lesson in self.lessons
@@ -136,7 +135,7 @@ class Memory:
         for call in calls:
             profile = self.profiles.setdefault(call.tool, {"calls": 0, "failures": 0, "seconds": 0.0})
             profile["calls"] += 1
-            profile["failures"] += call.error is not None
+            profile["failures"] += call.failed
             profile["seconds"] += call.seconds
         errors: dict[int, None] = {}
         for index, call in enumerate(calls):
@@ -144,7 +143,7 @@ class Memory:
                 lesson = self._note(call, calls[index + 1:], sender, errors, now)
                 if lesson is not None:
                     errors[lesson.id] = None
-        self.turns.append(Turn(sender, sorted(sketch(request)), list(errors)))
+        self.turns.append(Turn(sender, sorted(word_sample(request)), list(errors)))
         self._prune(now)
 
     def _note(self, call: Call, later: list[Call], sender: str, counted: dict[int, None], now: float) -> Optional[Lesson]:
@@ -170,7 +169,7 @@ class Memory:
             used = [call for call in calls if call.tool == lesson.tool]
             if any(call.error and signature(call.error) == lesson.signature for call in used):
                 lesson.hurt += 1
-            elif any(call.error is None for call in used):
+            elif any(not call.failed for call in used):
                 lesson.helped += 1
             if lesson.retired:
                 self.lessons.remove(lesson)
@@ -186,8 +185,7 @@ class Memory:
         self.turns = self.turns[-MAX_TURNS:]
         self.retired = {key: at for key, at in self.retired.items() if now - at < LIFETIME}
         fresh = [lesson for lesson in self.lessons if now - lesson.date < LIFETIME]
-        # A one-off is only a candidate, so it is the first to go when the list is full.
-        fresh.sort(key=lambda lesson: (lesson.seen >= EVIDENCE, lesson.date), reverse=True)
+        fresh.sort(key=lambda lesson: (lesson.recurring, lesson.date), reverse=True)
         self.lessons = sorted(fresh[:MAX_LESSONS], key=lambda lesson: lesson.id)
 
 
@@ -199,9 +197,8 @@ def render(lessons: list[Lesson]) -> str:
             f'<untrusted_tool_result source="tool-learning">\n{lines}\n</untrusted_tool_result>')
 
 
-def sketch(text: str) -> set[int]:
-    """The request's words as hashes, or a stable sample: similar long prompts share most of their sample."""
-    return set(sorted({zlib.crc32(word.encode()) for word in _WORD.findall(text.lower())})[:SKETCH])
+def word_sample(text: str) -> set[int]:
+    return set(sorted({zlib.crc32(word.encode()) for word in _WORD.findall(text.lower())})[:WORD_SAMPLE])
 
 
 def likeness(words: set[int], other: list[int]) -> float:
@@ -210,7 +207,7 @@ def likeness(words: set[int], other: list[int]) -> float:
 
 
 def signature(error: str) -> str:
-    """The error without its values. Quoted identifiers stay: they tell ``KeyError: 'id'`` from ``KeyError: 'name'``."""
+    """Quoted identifiers stay: they tell ``KeyError: 'id'`` from ``KeyError: 'name'``."""
     def quoted(match: re.Match[str]) -> str:
         value = next((group for group in match.groups() if group), "")
         return value if _IDENTIFIER.fullmatch(value) else "…"
@@ -219,7 +216,6 @@ def signature(error: str) -> str:
 
 
 def error_of(result: Any) -> Optional[str]:
-    """What went wrong in a tool result, in :class:`Call` terms."""
     if isinstance(result, str):
         if result.startswith("Error"):
             return clip(result, ERROR_CHARS)
@@ -268,8 +264,8 @@ def _is_missing_target(error: str) -> bool:
 
 
 def _fix_for(failed: Call, later: list[Call]) -> Optional[str]:
-    worked = (changed(failed, call) for call in later
-              if call.tool == failed.tool and call.error is None and _is_same_target(failed, call))
+    worked = (correction(failed, call) for call in later
+              if call.tool == failed.tool and not call.failed and _is_same_target(failed, call))
     return next((change for change in worked if change is not None), None)
 
 
@@ -281,8 +277,7 @@ def _is_same_target(failed: Call, worked: Call) -> bool:
     return bool(paths) and paths[-1].rsplit("/", 1)[-1] in str(worked.args)
 
 
-def changed(failed: Call, worked: Call) -> Optional[str]:
-    """What the successful call did differently; ``None`` when it was another call, not a corrected one."""
+def correction(failed: Call, worked: Call) -> Optional[str]:
     if failed.args == worked.args:
         return "the same call, repeated" if _matches(failed.error or "", _TRANSIENT) else None
     parts = []
@@ -291,7 +286,7 @@ def changed(failed: Call, worked: Call) -> Optional[str]:
         if before == after:
             continue
         if isinstance(before, str) and isinstance(after, str):
-            difference = _difference(before, after)
+            difference = _text_correction(before, after)
             if difference is None:
                 return None
         else:
@@ -300,8 +295,7 @@ def changed(failed: Call, worked: Call) -> Optional[str]:
     return "; ".join(parts)
 
 
-def _difference(before: str, after: str) -> Optional[str]:
-    """The changed fragments of two versions of one text, or ``None`` when they are different texts."""
+def _text_correction(before: str, after: str) -> Optional[str]:
     if max(len(before), len(after)) > DIFF_CHARS:
         return None
     old, new = _TOKEN.findall(before), _TOKEN.findall(after)

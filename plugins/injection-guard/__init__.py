@@ -1,9 +1,5 @@
-"""injection-guard plugin: text written by others can't quietly change later sessions.
-
-Port of the persistence rule in Dictator's ``InjectionGuard.swift`` (Telegram). A session that read
-outside text is exposed for as long as it lives, and so are its subagents and their parent. From then
-on, tools whose effect outlives the session need the user. Dictator's network rules are not ported:
-they rely on its VM proxy, and here ``terminal`` can reach any host.
+"""Port of the persistence rule in Dictator's ``InjectionGuard.swift`` (Telegram). Dictator's network
+rules are not ported: they rely on its VM proxy, and here ``terminal`` can reach any host.
 """
 
 from __future__ import annotations
@@ -55,12 +51,12 @@ class Guard:
         return isinstance(text, str) and any(
             re.search(rf"(?<![\w-]){re.escape(command)}(?![\w.-])", text) for command in commands)
 
+    def _source_in_resumed(self, history: Iterable[Any]) -> Optional[str]:
+        return next((name for name, args in _past_calls(history) if self.is_outside(name, args)), None)
+
     def on_pre_llm_call(self, session_id: str = "", turn_id: str = "", parent_session_id: str = "",
                         conversation_history: Iterable[Any] = (), **_: Any) -> None:
-        source = self.source(session_id, parent_session_id)
-        if source is None:
-            # A resumed session: its transcript says what it read before this process started.
-            source = next((name for name, args in _past_calls(conversation_history) if self.is_outside(name, args)), None)
+        source = self.source(session_id, parent_session_id) or self._source_in_resumed(conversation_history)
         if source is not None:
             self.expose(source, session_id, turn_id)
 

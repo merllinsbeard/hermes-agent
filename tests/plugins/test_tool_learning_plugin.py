@@ -1,5 +1,3 @@
-"""tool-learning: lessons from failed tool calls reach later, similar requests (real discovery and hooks)."""
-
 import json
 
 import pytest
@@ -24,7 +22,6 @@ _turns = iter(range(10_000))
 
 
 def run_turn(plugin, request, calls, sender=""):
-    """One turn in hook order; returns the context the plugin added to the request."""
     turn = f"turn-{next(_turns)}"
     hints = plugin.invoke_hook("pre_llm_call", session_id="s", turn_id=turn, user_message=request, sender_id=sender)
     for command, result in calls:

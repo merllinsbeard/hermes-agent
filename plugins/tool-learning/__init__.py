@@ -81,7 +81,7 @@ def _text(message: Any) -> str:
 
 def _has_secret(value: Any) -> bool:
     from agent.redact import redact_sensitive_text
-    text = json.dumps(value, ensure_ascii=False, default=str)
+    text = json.dumps(value, ensure_ascii=False, default=str).replace("\\n", "\n")
     return redact_sensitive_text(text, force=True) != text
 
 

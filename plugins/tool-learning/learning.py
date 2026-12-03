@@ -37,8 +37,8 @@ _MISSING = ("not found", "no such file", "does not exist", "doesn't exist", "can
 # Calls that carry what the user tells others, a credential, or text written by others teach nothing.
 _PRIVATE_TOOLS = ("send", "post", "publish", "reply", "mail", "vault", "secret", "credential")
 _OUTSIDE_TOOLS = re.compile(r"web_|browser_|mcp_|connectors__|x_search|computer_use|vision_|video_|feishu_|discord")
-_PRIVATE_ARGS = re.compile(r"passw|sshpass|passphrase|secret|credential|token|api_?key|authoriz|bearer|cookie|://|\b(curl|wget|gh|requests|urllib)\b",
-                           re.IGNORECASE)
+_PRIVATE_ARGS = re.compile(r"passw|sshpass|pgpass|passphrase|secret|credential|token|api_?key|authoriz|bearer|cookie|login|://"
+                           r"|web_search|web_extract|browser_|mcp_|\b(curl|wget|gh|requests|urllib|httpx|aiohttp)\b", re.IGNORECASE)
 _ERROR_LINE = re.compile(
     r"^(?![\[{]).*(error|exception|not found|no such|cannot|can't|invalid|failed to|unexpected|unknown|unrecogni|missing|"
     r"required|usage:|must |ambiguous)", re.IGNORECASE)

@@ -84,6 +84,8 @@ def test_error_text_returns_as_data_it_cannot_break_out_of(plugin):
     ("login --password Tr0ub4dor-hunter", "invalid login for Tr0ub4dor-hunter"),
     ("psql", "cannot connect to postgres://app:Tr0ub4dor-hunter@db.example.com/" + "x" * 200),
     ("curl example.com/page", "error: Tr0ub4dor-hunter"),
+    ("night-facts\nexport KEY=ghp_" + "a1B2c3D4" * 5, "error: Tr0ub4dor-hunter"),
+    ("from hermes_tools import web_search", "error: Tr0ub4dor-hunter"),
 ])
 def test_calls_with_secrets_or_text_from_others_teach_nothing(plugin, tmp_path, command, output):
     for _ in range(2):

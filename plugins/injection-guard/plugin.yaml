@@ -1,0 +1,30 @@
+name: injection-guard
+version: 1.0.0
+description: "After a session reads text written by others (web, browser, MCP, chats), saving skills, memories, cron jobs or Kanban cards needs a confirmation, so a hidden instruction can't outlive the session."
+author: "Port of Dictator's InjectionGuard (Telegram)"
+provides_hooks:
+  - pre_llm_call
+  - pre_tool_call
+  - post_tool_call
+  - subagent_stop
+config_schema:
+  mode:
+    type: str
+    default: ask
+    description: "ask: Hermes' approval prompt (approved without a prompt when approvals.mode is off). block: refuse the call."
+  outside_tools:
+    type: list
+    default: ["web_search", "web_extract", "browser_*", "mcp_*"]
+    description: "Tools whose results are written by others. Shell-style patterns."
+  trusted_tools:
+    type: list
+    default: []
+    description: "Exceptions to outside_tools, such as your own MCP servers."
+  outside_commands:
+    type: list
+    default: ["curl", "wget"]
+    description: "Shell commands that fetch text written by others when terminal or execute_code runs them."
+  persisting_tools:
+    type: list
+    default: ["skill_manage", "memory", "cronjob*", "manage_connections", "kanban_create", "*_remember"]
+    description: "Tools whose effect reaches later sessions."

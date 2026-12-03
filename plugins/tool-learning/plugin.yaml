@@ -1,0 +1,13 @@
+name: tool-learning
+version: 1.0.0
+description: "Learns from failed tool calls: a request gets the errors that similar past requests ran into and what worked next. `hermes tool-lessons` lists the errors that keep coming back."
+author: "Port of Dictator's ToolLearning (Telegram)"
+provides_hooks:
+  - pre_llm_call
+  - post_tool_call
+  - on_session_end
+config_schema:
+  inject:
+    type: bool
+    default: true
+    description: "Add lessons to requests. Off: keep learning and reporting, change no prompt."

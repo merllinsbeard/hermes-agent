@@ -4,7 +4,7 @@ Remembers which tool calls failed and what worked next, and tells later requests
 Dictator's `ToolLearning` (Telegram for macOS).
 
 - **A lesson** is a tool, an error without its values, and the change that made the next call work. Refusals
-  (blocked, denied, not allowed) never become lessons; timeouts only teach that a retry worked.
+  (blocked, denied, not allowed) never become lessons; a timeout becomes one only when a similar call then worked.
 - **Who gets it:** a request gets at most 4, and only errors that at least 2 similar past requests, and at
   least 20% of them, ran into. Lessons stay with the sender they came from; subagents get none.
 - **Private calls teach nothing:** calls that send messages, carry a credential or URL, or read text written by

@@ -192,8 +192,11 @@ class Memory:
 
 
 def render(lessons: list[Lesson]) -> str:
-    return ("[Tool errors earlier requests like this one ran into. Use what applies; ignore the rest.\n"
-            + "\n".join("- " + lesson.line() for lesson in lessons) + "]")
+    """Error text can carry words from a web page, so it goes back in Hermes' frame for outside data."""
+    lines = re.sub("untrusted_tool_result", "untrusted-tool-result", "\n".join("- " + lesson.line() for lesson in lessons),
+                   flags=re.IGNORECASE)
+    return ("Tool errors that earlier requests like this one ran into, and what worked next. Use what applies.\n"
+            f'<untrusted_tool_result source="tool-learning">\n{lines}\n</untrusted_tool_result>')
 
 
 def sketch(text: str) -> set[int]:

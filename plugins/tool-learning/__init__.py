@@ -35,7 +35,7 @@ class _Recorder:
         self._turns: OrderedDict[str, _OpenTurn] = OrderedDict()
 
     def on_pre_llm_call(self, turn_id: str = "", user_message: Any = "", sender_id: str = "", **_: Any) -> Optional[dict]:
-        request = user_message if isinstance(user_message, str) else json.dumps(user_message, ensure_ascii=False, default=str)
+        request = _text(user_message)
         lessons = []
         if self._ctx.get_config("inject", True):
             lessons = _read().hint(request, sender_id, time.time())
@@ -54,7 +54,7 @@ class _Recorder:
         if status != "ok":
             error = learning.error_of(result)
             error = _redact(error_message or "" if error is None else error)
-        call = learning.Call(tool_name, _redact_args(args), error, duration_ms / 1000)
+        call = learning.Call(tool_name, _redact(args if isinstance(args, dict) else {}), error, duration_ms / 1000)
         with self._lock:
             turn = self._turns.get(turn_id)
             if turn is not None:
@@ -69,14 +69,21 @@ class _Recorder:
         _update(lambda memory: memory.learn(turn.request, turn.sender, turn.calls, turn.given, schemas, time.time()))
 
 
-def _redact(text: str) -> str:
-    from agent.redact import redact_sensitive_text
-    return redact_sensitive_text(text, force=True)
+def _text(message: Any) -> str:
+    """The words of a user message; a multimodal one is a list of parts."""
+    if isinstance(message, list):
+        return " ".join(str(part.get("text") or "") for part in message if isinstance(part, dict))
+    return str(message or "")
 
 
-def _redact_args(args: Any) -> dict[str, Any]:
-    return {name: _redact(value) if isinstance(value, str) else value
-            for name, value in (args if isinstance(args, dict) else {}).items()}
+def _redact(value: Any) -> Any:
+    if isinstance(value, str):
+        from agent.redact import redact_sensitive_text
+        # One character past the diff limit still marks the text as too long to compare.
+        return redact_sensitive_text(value[:learning.DIFF_CHARS + 1], force=True)
+    if isinstance(value, dict):
+        return {name: _redact(item) for name, item in value.items()}
+    return [_redact(item) for item in value] if isinstance(value, list) else value
 
 
 def _schemas(tools: set[str]) -> dict[str, str]:
